@@ -1,31 +1,9 @@
-# Note that builds a not-really-signed executable.
-# OK for testing, not so hot for distribution.
-# Find out a better way.
-name: Git Release
-# XXX: other criteria?
+name: Sort test
 on: [push]
 jobs:
-  build:
+  test:
     runs-on: macos-15
-    env:
-      XCODE_DERIVEDDATA_PATH: build
+    timeout-minutes: 10
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Install xcpretty
-        run: gem install xcpretty --no-document --quiet
-      - name: Build Executable
-        run: xcodebuild build -configuration Release -project Submariner.xcodeproj -scheme Submariner -arch x86_64 -arch arm64 -derivedDataPath $XCODE_DERIVEDDATA_PATH CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | xcpretty -c
-      - name: Ad-hoc Sign
-        # Without this the entitlements (i.e. the sandbox) aren't applied.
-        run: codesign --force --deep --sign - --entitlements Submariner/Submariner.entitlements "$XCODE_DERIVEDDATA_PATH/Build/Products/Release/Submariner.app"
-      - name: Package Release
-        run: ditto -c -k --sequesterRsrc --keepParent "$XCODE_DERIVEDDATA_PATH/Build/Products/Release/Submariner.app" "$XCODE_DERIVEDDATA_PATH/Submariner-$GITHUB_SHA.zip"
-      - name: Archive Release
-        # XXX: best action type?
-        uses: actions/upload-artifact@v4
-        with:
-          name: Submariner-${{ github.sha }}
-          path: ${{ env.XCODE_DERIVEDDATA_PATH }}/Submariner-${{ github.sha }}.zip
+      - uses: actions/checkout@v4
+      - run: swiftc -swift-version 5 sorttest.swift -o sorttest && ./sorttest
