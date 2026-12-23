@@ -6,7 +6,7 @@ name: Git Release
 on: [push]
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: macos-15
     env:
       XCODE_DERIVEDDATA_PATH: build
     steps:
@@ -18,6 +18,9 @@ jobs:
         run: gem install xcpretty --no-document --quiet
       - name: Build Executable
         run: xcodebuild build -configuration Release -project Submariner.xcodeproj -scheme Submariner -arch x86_64 -arch arm64 -derivedDataPath $XCODE_DERIVEDDATA_PATH CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | xcpretty -c
+      - name: Ad-hoc Sign
+        # Without this the entitlements (i.e. the sandbox) aren't applied.
+        run: codesign --force --deep --sign - --entitlements Submariner/Submariner.entitlements "$XCODE_DERIVEDDATA_PATH/Build/Products/Release/Submariner.app"
       - name: Package Release
         run: ditto -c -k --sequesterRsrc --keepParent "$XCODE_DERIVEDDATA_PATH/Build/Products/Release/Submariner.app" "$XCODE_DERIVEDDATA_PATH/Submariner-$GITHUB_SHA.zip"
       - name: Archive Release
