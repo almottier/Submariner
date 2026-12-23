@@ -45,6 +45,11 @@ extension NSNotification.Name {
     @objc private func trackSelectionChange(notification: Notification) {
         if let selectedTracks = notification.object as? [SBTrack] {
             self.selectedTracks = selectedTracks
+            // The cover is only shown if it's the same for the entire selection
+            if let firstTrack = selectedTracks.first,
+               selectedTracks.allSatisfy({ $0.album == firstTrack.album }) {
+                firstTrack.fetchCoverIfNeeded()
+            }
         }
     }
     
@@ -58,36 +63,45 @@ extension NSNotification.Name {
     struct AlbumArtView: View {
         // used for quick look preview
         @State var coverUrl: URL?
+        @State var coverRevision = 0
         
         // horrific, but basically SBAlbum?? == nil -> difference in album between selection (i.e. in a playlist)
         // SBAlbum? == nil -> nil album in tracks
         let album: SBAlbum??
         
         var body: some View {
-            if let singularAlbum = self.album,
-               let path = singularAlbum?.cover?.imagePath, let image = NSImage(contentsOfFile: path as String) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .aspectRatio(contentMode: .fit)
-                    .onTapGesture {
-                        coverUrl = URL(fileURLWithPath: path as String)
-                    }
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: 6)
-                    )
-                    .padding(.top, 20)
-                    .padding(.horizontal, 20)
-                    .accessibilityLabel("Album cover")
-                    .accessibilityHint("Quick look album cover")                    .quickLookPreview($coverUrl)
-            } else {
-                Image(systemName: "questionmark.square.dashed")
-                    .resizable()
-                    .scaledToFit()
-                    .aspectRatio(contentMode: .fit)
-                    .padding()
-                    .foregroundColor(.secondary)
-                    .accessibilityLabel("Blank album cover")
+            // The album object is the same when its cover gets downloaded, so SwiftUI won't notice.
+            // Reading this makes the view depend on it.
+            let _ = coverRevision
+            Group {
+                if let singularAlbum = self.album,
+                   let path = singularAlbum?.cover?.imagePath, let image = NSImage(contentsOfFile: path as String) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .aspectRatio(contentMode: .fit)
+                        .onTapGesture {
+                            coverUrl = URL(fileURLWithPath: path as String)
+                        }
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 6)
+                        )
+                        .padding(.top, 20)
+                        .padding(.horizontal, 20)
+                        .accessibilityLabel("Album cover")
+                        .accessibilityHint("Quick look album cover")                    .quickLookPreview($coverUrl)
+                } else {
+                    Image(systemName: "questionmark.square.dashed")
+                        .resizable()
+                        .scaledToFit()
+                        .aspectRatio(contentMode: .fit)
+                        .padding()
+                        .foregroundColor(.secondary)
+                        .accessibilityLabel("Blank album cover")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .SBSubsonicCoversUpdated).receive(on: DispatchQueue.main)) { _ in
+                coverRevision += 1
             }
         }
     }

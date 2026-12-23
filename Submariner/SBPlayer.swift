@@ -34,6 +34,7 @@ extension NSNotification.Name {
     
     var playerStatusObserver: NSKeyValueObservation?
     var playRateObserver: NSKeyValueObservation?
+    var coversObserver: Any?
     
     private override init() {
         super.init()
@@ -76,9 +77,19 @@ extension NSNotification.Name {
             }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(SBPlayer.itemDidFinishPlaying), name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: nil)
+        
+        // The cover might only be downloaded after the track started playing
+        coversObserver = NotificationCenter.default.addObserver(forName: .SBSubsonicCoversUpdated, object: nil, queue: .main) { [weak self] _ in
+            if let self = self, self.currentTrack != nil {
+                self.updateSystemNowPlaying()
+            }
+        }
     }
     
     deinit {
+        if let coversObserver = self.coversObserver {
+            NotificationCenter.default.removeObserver(coversObserver)
+        }
         NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: nil)
     }
     
@@ -602,6 +613,7 @@ extension NSNotification.Name {
         // update npic
         updateSystemNowPlaying()
         postNowPlayingNotification()
+        track.fetchCoverIfNeeded()
         
         // scrobble if doing that. navidrome/navidrome#2347 implies we should always do this,
         // even if we're using the remote stream URL instead of a local track.

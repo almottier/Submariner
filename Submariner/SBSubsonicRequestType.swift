@@ -42,6 +42,13 @@ enum SBSubsonicRequestType: Equatable {
     case getTopTracks(artistName: String)
     case getSimilarTracks(artist: SBArtist)
     case getStarred
+    
+    var isCoverArt: Bool {
+        if case .getCoverArt = self {
+            return true
+        }
+        return false
+    }
 }
 
 // TODO: Convert SBServerHomeController to Swift so we can have associated data for genre/year

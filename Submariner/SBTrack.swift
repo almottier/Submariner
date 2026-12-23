@@ -74,6 +74,22 @@ public class SBTrack: SBMusicItem, SBStarrable {
         return SBAlbum.nullCover!
     }
     
+    /// Requests the album's cover from the server, if we know of one but don't have its image yet.
+    ///
+    /// Playlists, searches, and directories only store the cover ID, to avoid requesting
+    /// a cover for every single album in them. Call this from the main thread.
+    func fetchCoverIfNeeded() {
+        guard let server = self.server,
+              let album = self.album, let albumID = album.itemId,
+              let cover = album.cover, let coverID = cover.itemId else {
+            return
+        }
+        if let path = cover.imagePath as String?, FileManager.default.fileExists(atPath: path) {
+            return
+        }
+        server.getCover(id: coverID, for: albumID)
+    }
+    
     @objc var artistString: String? {
         if let album = self.album,
            let albumArtist = album.artist,

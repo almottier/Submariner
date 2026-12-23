@@ -116,12 +116,26 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
             try data.write(to: fileName, options: [.atomic])
             logger.info("Wrote cover file \(fileName, privacy: .public)")
             
-            if let cover = fetchCover(coverID: currentCoverID) {
-                // reset album in weird circumstance where it's not associated
-                if let currentAlbumID = self.currentAlbumID, let album = fetchAlbum(id: currentAlbumID) {
+            // The same album can exist multiple times if its tracks have different artists
+            // (see updateTrackDependenciesForTag), so give each of them the image, without
+            // moving a cover from one album to another.
+            let albums = currentAlbumID.map { fetchAlbums(id: $0) } ?? []
+            for album in albums {
+                let cover = album.cover ?? createCover(attributes: ["coverArt": currentCoverID])
+                if album.cover == nil {
                     cover.album = album
                     album.cover = cover
                 }
+                
+                // Don't replace a working image if this is a response for some other cover ID
+                let hasImage = cover.imagePath.map { FileManager.default.fileExists(atPath: $0 as String) } ?? false
+                if cover.itemId == nil || cover.itemId == currentCoverID || !hasImage {
+                    cover.imagePath = fileName.lastPathComponent as NSString
+                    logger.info("Set cover \(currentCoverID, privacy: .public) to file \(fileName, privacy: .public)")
+                }
+            }
+            
+            if albums.isEmpty, let cover = fetchCover(coverID: currentCoverID) {
                 cover.imagePath = fileName.lastPathComponent as NSString
                 logger.info("Set cover \(currentCoverID, privacy: .public) to file \(fileName, privacy: .public)")
             }
@@ -153,6 +167,12 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
     private func parseElementError(attributeDict: [String: String]) {
         logger.error("Subsonic error element, code \(attributeDict["code"] ?? "unknown", privacy: .public), \(attributeDict["message"] ?? "", privacy: .public)")
         errored = true
+        if let currentCoverID = self.currentCoverID {
+            // Missing art isn't worth bothering the user about, and the album ID is only set
+            // to associate the cover; not finding a cover doesn't mean the album is gone.
+            logger.warning("Failed to get cover w/ ID of \(currentCoverID, privacy: .public)")
+            return
+        }
         if attributeDict["code"] == "70" { // Not found
             // delete the object we're requesting since it doesn't exist
             // that, or we need to mark the feature as unsupported so we don't do it again
@@ -691,6 +711,10 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
             postServerNotification(.SBSubsonicPlaylistsUpdated)
         case .getPlaylist(_):
             currentPlaylist = nil
+            // If the user started playing before we knew about the cover ID, get it now
+            DispatchQueue.main.async {
+                SBPlayer.sharedInstance().currentTrack?.fetchCoverIfNeeded()
+            }
         case .createPlaylist(_, _):
             postServerNotification(.SBSubsonicPlaylistsCreated)
         case .getNowPlaying:
@@ -774,6 +798,12 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
         let results = try? threadedContext.fetch(fetchRequest)
         
         return results?.first
+    }
+    
+    private func fetchAlbums(id: String) -> [SBAlbum] {
+        let fetchRequest = NSFetchRequest<SBAlbum>(entityName: "Album")
+        fetchRequest.predicate = NSPredicate(format: "(itemId == %@) && ((artist.server == %@) || SUBQUERY(tracks, $X, $X.server == %@).@count > 0)", id, server, server)
+        return (try? threadedContext.fetch(fetchRequest)) ?? []
     }
     
     private func fetchAlbum(name: String, artist: SBArtist? = nil) -> SBAlbum? {
@@ -1048,7 +1078,9 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
         }
         
         // the track doesn't need to know this, so scope doesn't matter
-        if shouldFetchAlbumArt, let attachedAlbum = attachedAlbum, let coverArt = attributeDict["coverArt"] {
+        // Even if we don't fetch the image now, remember the cover ID, so that it can be fetched
+        // when it's needed (see SBTrack.fetchCoverIfNeeded)
+        if let attachedAlbum = attachedAlbum, let coverArt = attributeDict["coverArt"] {
             // don't have the codepath that resets the cover since if getNowPlaying is called,
             // subsonic returns the directory cover ID instead of the tag cover ID.
             // if we set it first here, NBD, it can get reset later.
@@ -1057,12 +1089,15 @@ class SBSubsonicParsingOperation: SBOperation, XMLParserDelegate {
                 let cover = createCover(attributes: attributeDict)
                 cover.album = attachedAlbum
                 attachedAlbum.cover = cover
+            } else if attachedAlbum.cover?.itemId == nil {
+                attachedAlbum.cover?.itemId = coverArt
             }
             
             let imagePath = attachedAlbum.cover?.imagePath
-            if imagePath == nil || !FileManager.default.fileExists(atPath: imagePath! as String) {
-                // albumId must exist to get this far
-                coversToFetch[attributeDict["albumId"]!] = coverArt
+            if shouldFetchAlbumArt, imagePath == nil || !FileManager.default.fileExists(atPath: imagePath! as String) {
+                // albumId must exist to get this far. Use the ID the cover already has,
+                // since each track of an album can have a different one.
+                coversToFetch[attributeDict["albumId"]!] = attachedAlbum.cover?.itemId ?? coverArt
             }
         }
         

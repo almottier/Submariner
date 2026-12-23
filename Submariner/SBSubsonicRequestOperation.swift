@@ -71,7 +71,12 @@ class SBSubsonicRequestOperation: SBOperation {
                 logger.info("\tAPI endpoint \(url.path, privacy: .public)")
             }
             
-            defer { self.finish() }
+            // When retrying, we already finished, so that we didn't block the queue
+            defer {
+                if !self.isFinished {
+                    self.finish()
+                }
+            }
             
             if let error = error {
                 DispatchQueue.main.async {
@@ -82,6 +87,10 @@ class SBSubsonicRequestOperation: SBOperation {
                 logger.info("\tStatus code is \(response.statusCode)")
                 // Note that Subsonic and Navidrome return app-level error bodies in HTTP 200
                 switch (response.statusCode) {
+                case 404 where type.isCoverArt, 410 where type.isCoverArt, 501 where type.isCoverArt:
+                    // Likely just this cover that's missing, not worth an alert
+                    logger.warning("Cover art not found")
+                    return
                 case 404, 410, 501:
                     // For unsupported features, it may vary. 404 is used for features that
                     // seem unknown to the server in Subsonic and Navidrome. Navidrome at least
@@ -99,19 +108,12 @@ class SBSubsonicRequestOperation: SBOperation {
                     let retryAfter = response.value(forHTTPHeaderField: "Retry-After")
                     logger.info("Retrying w/ Retry-After value \(retryAfter ?? "<nil>")")
 
-                    if let retryAfter = retryAfter,
-                       let specificDate = retryAfter.dateTimeFromHTTP() {
-                        _ = Timer(fire: specificDate, interval: 0, repeats: false) { timer in
-                            self.request(url: url, type: type, customization: customization)
-                            timer.invalidate()
-                        }
-                    } else {
-                        // handle if Retry-After is valid, invalid, or missing
-                        let seconds = TimeInterval(retryAfter ?? "5") ?? 5
-                        _ = Timer(timeInterval: seconds, repeats: false) { timer in
-                            self.request(url: url, type: type, customization: customization)
-                            timer.invalidate()
-                        }
+                    // handle if Retry-After is a date, seconds, invalid, or missing
+                    let seconds = retryAfter?.dateTimeFromHTTP()?.timeIntervalSinceNow
+                        ?? TimeInterval(retryAfter ?? "5") ?? 5
+                    // Not a Timer, since those need a run loop, which this thread doesn't run
+                    DispatchQueue.main.asyncAfter(deadline: .now() + max(seconds, 1)) {
+                        self.request(url: url, type: type, customization: customization)
                     }
                     return
                 case 200: // OK, continue

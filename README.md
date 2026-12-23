@@ -34,6 +34,10 @@ Doing so isn't fatal (it's not a secret), but it is annoying for other contribut
 
 * Menu items have icons on macOS 26.
 * Prevent claiming another artist's albums, until we gain multiple artists on a single album.
+* Album covers are fetched when playing or selecting a track from a server playlist, search, or directory, instead of only after browsing to the album.
+* Fix album covers sometimes not appearing or updating, particularly for albums with multiple artists.
+* Fix albums being removed if the server couldn't find their cover.
+* Fix requests not being retried when the server is rate limiting.
 
 ### Version 3.4
 
