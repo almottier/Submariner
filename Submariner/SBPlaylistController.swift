@@ -154,6 +154,23 @@ import Cocoa
         return true
     }
     
+    // #MARK: - NSTableView (Sorting)
+    
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        // Third click on the same column (ascending, descending, then none) goes back to the playlist's own order.
+        guard tableView == tracksTableView,
+              let old = oldDescriptors.first, let new = tableView.sortDescriptors.first,
+              old.key == new.key, !old.ascending, new.ascending else {
+            return
+        }
+        // Deferred, since AppKit is still applying the new descriptors at this point.
+        DispatchQueue.main.async {
+            tableView.sortDescriptors = []
+            self.tracksController.sortDescriptors = []
+            self.tracksController.rearrangeObjects()
+        }
+    }
+    
     // #MARK: - NSTableView (Rating)
     
     func tableView(_ tableView: NSTableView, setObjectValue object: Any?, for tableColumn: NSTableColumn?, row: Int) {
